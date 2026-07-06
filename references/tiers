@@ -1,0 +1,165 @@
+# Tier Reference — concrete implementations
+
+All snippets assume the base reveal system from SKILL.md is already wired in. These add on top of it.
+
+## Сдержанный (dashboards, admin panels, internal tools)
+
+Goal: feels responsive and alive, never slows down a user who opens this page 40 times a day.
+
+```css
+.btn, .card, .row {
+  transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0); transition-duration: 0.05s; }
+
+.row:hover { background-color: var(--surface-hover, rgba(255,255,255,0.03)); }
+
+input, select, textarea {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input:focus, select:focus, textarea:focus {
+  box-shadow: 0 0 0 2px var(--accent, #f97316);
+}
+```
+
+No scroll-triggered animation beyond the base `.reveal` on initial page load (once, not on every scroll). Skip parallax and stagger-heavy grids — they read as noise on a data-dense screen.
+
+## Выраженный (product sites, blogs, portfolios, standard marketing pages)
+
+Adds parallax on hero backgrounds and animated counters on top of the base reveal + stagger.
+
+**Lightweight parallax (no library):**
+
+```javascript
+const parallaxEls = document.querySelectorAll('[data-parallax]');
+let ticking = false;
+
+function updateParallax() {
+  const scrollY = window.scrollY;
+  parallaxEls.forEach((el) => {
+    const speed = parseFloat(el.dataset.parallax) || 0.3;
+    el.style.transform = `translate3d(0, ${scrollY * speed}px, 0)`;
+  });
+  ticking = false;
+}
+
+window.addEventListener('scroll', () => {
+  if (!ticking) {
+    requestAnimationFrame(updateParallax);
+    ticking = true;
+  }
+});
+```
+
+```html
+<div class="hero-bg" data-parallax="0.3"></div>
+```
+
+**Animated number counters** (trigger once via the same IntersectionObserver pattern):
+
+```javascript
+function animateCount(el) {
+  const target = parseFloat(el.dataset.countTo);
+  const duration = 1200;
+  const start = performance.now();
+  function tick(now) {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+    el.textContent = Math.floor(target * eased).toLocaleString();
+    if (progress < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+const countObserver = new IntersectionObserver((entries) => {
+  entries.forEach((entry) => {
+    if (entry.isIntersecting) {
+      animateCount(entry.target);
+      countObserver.unobserve(entry.target);
+    }
+  });
+}, { threshold: 0.5 });
+
+document.querySelectorAll('[data-count-to]').forEach((el) => countObserver.observe(el));
+```
+
+## Максимальный (landing pages, promo sites, conversion-focused hero pages)
+
+Adds custom cursor, magnetic buttons, and page/section transitions on top of everything above.
+
+**Custom cursor (desktop only — check `matchMedia('(pointer: fine)')` before enabling):**
+
+```javascript
+if (window.matchMedia('(pointer: fine)').matches) {
+  const cursor = document.createElement('div');
+  cursor.className = 'custom-cursor';
+  document.body.appendChild(cursor);
+
+  window.addEventListener('mousemove', (e) => {
+    cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+  });
+
+  document.querySelectorAll('a, button, [data-cursor-hover]').forEach((el) => {
+    el.addEventListener('mouseenter', () => cursor.classList.add('is-hovering'));
+    el.addEventListener('mouseleave', () => cursor.classList.remove('is-hovering'));
+  });
+}
+```
+
+```css
+.custom-cursor {
+  position: fixed;
+  top: 0; left: 0;
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: var(--accent, #f97316);
+  mix-blend-mode: difference;
+  pointer-events: none;
+  z-index: 9999;
+  transition: transform 0.08s linear, width 0.2s ease, height 0.2s ease;
+}
+.custom-cursor.is-hovering { width: 48px; height: 48px; }
+* { cursor: none; }
+@media (pointer: coarse) { .custom-cursor { display: none; } * { cursor: auto; } }
+```
+
+**Magnetic buttons:**
+
+```javascript
+document.querySelectorAll('[data-magnetic]').forEach((btn) => {
+  btn.addEventListener('mousemove', (e) => {
+    const rect = btn.getBoundingClientRect();
+    const x = e.clientX - rect.left - rect.width / 2;
+    const y = e.clientY - rect.top - rect.height / 2;
+    btn.style.transform = `translate(${x * 0.25}px, ${y * 0.25}px)`;
+  });
+  btn.addEventListener('mouseleave', () => {
+    btn.style.transform = 'translate(0, 0)';
+  });
+});
+```
+
+```css
+[data-magnetic] { transition: transform 0.2s ease-out; display: inline-block; }
+```
+
+**Page/section transitions** (CSS-only view transition, works for static multi-page sites too):
+
+```css
+@view-transition { navigation: auto; }
+
+::view-transition-old(root) { animation: fade-out 0.3s ease forwards; }
+::view-transition-new(root) { animation: fade-in 0.3s ease forwards; }
+
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+```
+
+Feature-detect before relying on it — `@view-transition` isn't supported everywhere yet:
+
+```javascript
+if (!document.startViewTransition) {
+  // fallback: keep the base .reveal fade-in on the incoming page instead
+}
+```
